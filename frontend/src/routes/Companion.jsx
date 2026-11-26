@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, ArrowUp, Loader2, PanelLeft, Square } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import { ApiError } from "@/api/client";
@@ -68,6 +68,15 @@ function UserMessage({ content }) {
     </div>
   );
 }
+
+const MessageItem = memo(function MessageItem({ message, activeN, onCite }) {
+  const citeHere = useCallback((n) => onCite(message.message_id, n), [onCite, message.message_id]);
+  return message.role === "user" ? (
+    <UserMessage content={message.content} />
+  ) : (
+    <AssistantMessage message={message} activeN={activeN} onCite={citeHere} />
+  );
+});
 
 function AssistantMessage({ message, activeN, onCite, streaming }) {
   return (
@@ -228,10 +237,20 @@ export default function Companion() {
       text: "",
       error: null,
       startTime: Date.now(),
-      currentStatus: "Analyzing scenario facts & determining legal domain…",
+      currentStatus: "Reading what you described…",
       steps: [],
     });
     const ctrl = new AbortController();
+    // The answer arrives in many small pieces; render them once a frame, not
+    // once a piece, so a long conversation does not re-render hundreds of times.
+    let unshown = "";
+    let frame = 0;
+    const showText = () => {
+      frame = 0;
+      const text = unshown;
+      unshown = "";
+      if (text) setTurn((t) => t && { ...t, text: t.text + text });
+    };
     try {
       let id = conversationId;
       if (!id) {
@@ -281,10 +300,14 @@ export default function Companion() {
               return { ...t, sources: data.sources, steps: newSteps };
             });
           } else if (name === "delta") {
-            setTurn((t) => t && { ...t, text: t.text + data.text });
+            unshown += data.text;
+            if (!frame) frame = requestAnimationFrame(showText);
           } else if (name === "error") {
             throw new ApiError("server", data.detail);
           } else if (name === "done") {
+            cancelAnimationFrame(frame);
+            frame = 0;
+            unshown = "";
             queryClient.setQueryData(["conversation", id], (old) => ({
               ...(old ?? { conversation_id: id }),
               title: data.title ?? old?.title ?? null,
@@ -294,7 +317,8 @@ export default function Companion() {
             // The new answer's sections take the margin; none is opened for the
             // reader, which on a phone would scroll them away from the answer.
             setActive({ messageId: data.answer.message_id, n: null });
-            setAnnouncement(`Answer ready${data.answer.cited.length ? `, citing ${data.answer.cited.length} sections` : ""}.`);
+            const count = data.answer.cited.length;
+            setAnnouncement(`Answer ready${count ? `, citing ${count} section${count === 1 ? "" : "s"}` : ""}.`);
             setTurn(null);
           }
         },
@@ -309,14 +333,13 @@ export default function Companion() {
       setDraft(question);
       setAnnouncement(error.message);
     } finally {
+      cancelAnimationFrame(frame);
       if (controller.current === ctrl) controller.current = null;
       inputRef.current?.focus();
     }
   }
 
-  function cite(messageId, n) {
-    setActive({ messageId, n });
-  }
+  const cite = useCallback((messageId, n) => setActive({ messageId, n }), []);
 
   const loading = Boolean(conversationId) && conversation.isPending;
   if (conversationId && conversation.isError) {
@@ -378,15 +401,11 @@ export default function Companion() {
                 <ol className="space-y-8 md:mt-8">
                   {messages.map((message) => (
                     <li key={message.message_id}>
-                      {message.role === "user" ? (
-                        <UserMessage content={message.content} />
-                      ) : (
-                        <AssistantMessage
-                          message={message}
-                          activeN={activeMessage?.message_id === message.message_id ? active?.n : null}
-                          onCite={(n) => cite(message.message_id, n)}
-                        />
-                      )}
+                      <MessageItem
+                        message={message}
+                        activeN={activeMessage?.message_id === message.message_id ? active?.n : null}
+                        onCite={cite}
+                      />
                     </li>
                   ))}
                   {turn && <Pending turn={turn} onRetry={() => send(turn.question)} />}

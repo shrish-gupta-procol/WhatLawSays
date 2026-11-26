@@ -28,10 +28,7 @@ def _dead(*args, **kwargs):
 def offline():
     """No Groq, no Qdrant -- the deterministic spine must still serve a review."""
     with contextlib.ExitStack() as stack:
-        for name in LLM_MODULES:
-            stack.enter_context(
-                patch(f"src.agents.contract_nodes.{name}.ChatGroq", side_effect=_dead)
-            )
+        stack.enter_context(patch("src.core.groq_pool.ChatGroq", side_effect=_dead))
         stack.enter_context(
             patch(
                 "src.agents.contract_nodes.clause_retriever.vector_store.hybrid_search",

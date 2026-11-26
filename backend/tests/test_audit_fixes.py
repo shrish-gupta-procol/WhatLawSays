@@ -377,7 +377,7 @@ def test_a_declared_side_survives_a_guessed_contract_type():
         "llm_available": True, "llm_calls_used": 0,
     }
     guessed = ContractProfile(contract_type=ContractType.SERVICE, contract_type_confidence=0.55)
-    with patch.object(profiler, "ChatGroq", return_value=_fake_llm(guessed)):
+    with patch("src.core.groq_pool.ChatGroq", return_value=_fake_llm(guessed)):
         result = asyncio.run(profiler.run_contract_profiler(state))
 
     assert result["position"] == PartyPosition.EMPLOYEE.value
@@ -405,7 +405,7 @@ def test_an_explainer_batch_cannot_write_about_a_clause_it_never_saw():
     batch = ClauseExplanationBatch(explanations=[ClauseExplanation(
         clause_index=victim, plain_english="text about a clause it never saw",
         obligations=[], watch_outs=["invented"])])
-    with patch.object(explainer, "ChatGroq", return_value=_fake_llm(batch)):
+    with patch("src.core.groq_pool.ChatGroq", return_value=_fake_llm(batch)):
         result = asyncio.run(explainer.run_clause_explainer(state))
 
     assert "never saw" not in result["explanations"][victim]["plain_english"]
@@ -432,7 +432,7 @@ def test_a_scoped_retry_ignores_findings_about_other_clauses():
     batch = LlmRedFlagBatch(findings=[LlmRedFlag(
         clause_index=outside, title="Out of batch",
         quote=clauses[outside].text[:60], plain_summary="s", why_it_matters="w")])
-    with patch.object(red_flag_analyst, "ChatGroq", return_value=_fake_llm(batch)):
+    with patch("src.core.groq_pool.ChatGroq", return_value=_fake_llm(batch)):
         result = asyncio.run(red_flag_analyst.run_red_flag_analyst(state))
 
     assert outside not in [f.clause_index for f in result["llm_findings"]]
@@ -462,7 +462,7 @@ def test_two_findings_with_similar_titles_are_both_kept():
         "suppressed_llm_findings": [], "degraded_nodes": [],
         "llm_available": True, "llm_calls_used": 0, "retry_count": 0,
     }
-    with patch.object(red_flag_analyst, "ChatGroq", return_value=_fake_llm(batch)):
+    with patch("src.core.groq_pool.ChatGroq", return_value=_fake_llm(batch)):
         result = asyncio.run(red_flag_analyst.run_red_flag_analyst(state))
 
     assert len(result["llm_findings"]) == 2
@@ -487,7 +487,7 @@ def test_the_classifier_does_not_relabel_the_callers_clauses():
         "clauses": clauses, "position": "EMPLOYEE",
         "llm_available": True, "llm_calls_used": 0, "degraded_nodes": [],
     }
-    with patch.object(clause_classifier, "ChatGroq", return_value=_fake_llm(batch)):
+    with patch("src.core.groq_pool.ChatGroq", return_value=_fake_llm(batch)):
         result = asyncio.run(clause_classifier.run_clause_classifier(state))
 
     assert target.category is before, "caller's clause list was mutated"

@@ -60,7 +60,7 @@ class Fakes:
 @pytest.fixture()
 def fakes(monkeypatch):
     fake = Fakes()
-    monkeypatch.setattr(legal_chat.settings, "GROQ_API_KEY", "test-key")
+    monkeypatch.setattr(legal_chat, "model_available", lambda: True)
     monkeypatch.setattr(legal_chat, "retrieve", fake.retrieve)
     monkeypatch.setattr(legal_chat, "plan_search", fake.plan_search)
     monkeypatch.setattr(legal_chat, "stream_reply", fake.stream_reply)
@@ -171,6 +171,29 @@ def test_a_citation_of_a_section_the_model_was_not_shown_is_dropped(client, fake
     assert answer["cited"] == [1, 2]
 
 
+def test_full_width_citations_from_gpt_oss_become_ordinary_markers():
+    text, cited = legal_chat.validate_citations("Copy free【1】. Then 【3†L2-L9】 and 【2, 7】.", 3)
+    assert text == "Copy free[1]. Then [3] and [2]."
+    assert cited == [1, 3, 2]
+    assert legal_chat.strip_markers("A【1】 b [2] c") == "A b c"
+
+
+def test_an_answer_that_names_sections_without_markers_is_linked_to_them():
+    sources = [
+        {"n": 1, "section_number": "Section 173"},
+        {"n": 2, "section_number": "Section 175"},
+        {"n": 3, "section_number": "Section 108"},
+        {"n": 4, "section_number": "108"},
+    ]
+    text = "Under **Section\u202f175** police must act. Section 173(1) needs a copy. Section 175 again. Section 108 (f) is unclear."
+    linked, cited = legal_chat.link_named_sections(text, sources)
+    assert linked == (
+        "Under **Section\u202f175**[2] police must act. Section 173(1)[1] needs a copy. "
+        "Section 175 again. Section 108 (f) is unclear."
+    )
+    assert cited == [2, 1]
+
+
 def test_validate_citations_keeps_first_use_order():
     text, cited = legal_chat.validate_citations("A [3]. B [1][3]. C [0].", 3)
     assert text == "A [3]. B [1][3]. C."
@@ -186,7 +209,7 @@ def test_short_act_names():
 
 
 def test_without_a_model_key_it_shows_the_sections_and_says_why(client, fakes, monkeypatch):
-    monkeypatch.setattr(legal_chat.settings, "GROQ_API_KEY", "")
+    monkeypatch.setattr(legal_chat, "model_available", lambda: False)
     cid = new_conversation(client)
     stream = events(send(client, cid, "my landlord kept my deposit"))
     answer = stream[-1][1]["answer"]
@@ -198,7 +221,7 @@ def test_without_a_model_key_it_shows_the_sections_and_says_why(client, fakes, m
 
 
 def test_without_a_model_a_follow_up_is_searched_with_the_previous_message(client, fakes, monkeypatch):
-    monkeypatch.setattr(legal_chat.settings, "GROQ_API_KEY", "")
+    monkeypatch.setattr(legal_chat, "model_available", lambda: False)
     cid = new_conversation(client)
     send(client, cid, "my landlord kept my deposit")
     send(client, cid, "it was 50000 rupees")
@@ -206,7 +229,7 @@ def test_without_a_model_a_follow_up_is_searched_with_the_previous_message(clien
 
 
 def test_without_a_model_and_nothing_found_it_says_so(client, fakes, monkeypatch):
-    monkeypatch.setattr(legal_chat.settings, "GROQ_API_KEY", "")
+    monkeypatch.setattr(legal_chat, "model_available", lambda: False)
     fakes.sources = []
     cid = new_conversation(client)
     answer = events(send(client, cid))[-1][1]["answer"]
@@ -351,7 +374,7 @@ def test_a_section_is_weak_only_on_a_low_cross_encoder_score():
 
 
 def test_without_a_model_weak_matches_are_not_presented_as_the_law(client, fakes, monkeypatch):
-    monkeypatch.setattr(legal_chat.settings, "GROQ_API_KEY", "")
+    monkeypatch.setattr(legal_chat, "model_available", lambda: False)
     fakes.sources = [{**s, "weak": True} for s in fakes.sources]
     cid = new_conversation(client)
     answer = events(send(client, cid, "my salary is unpaid"))[-1][1]["answer"]
@@ -375,3 +398,60 @@ def test_status_events_stream_during_companion_answering(client, fakes):
     steps = [s["step"] for s in status_events]
     assert "understanding" in steps
     assert "searching" in steps
+
+
+def test_an_answer_that_never_starts_shows_the_sections_instead_of_an_error(client, fakes):
+    fakes.reply = []
+    fakes.stream_error = RuntimeError("every key refused")
+    cid = new_conversation(client)
+    answer = events(send(client, cid))[-1][1]["answer"]
+    assert answer["degraded"] is True
+    assert answer["content"] == legal_chat.MODEL_UNAVAILABLE
+    assert answer["cited"] == [1, 2, 3]
+
+
+# --- keeping each turn inside Groq's per-minute token budget -------------------
+
+
+def test_the_sections_shown_to_the_model_fit_the_budget():
+    long_sources = [{**section(n), "text": "x " * 3000} for n in range(1, 9)]
+    block = legal_chat._sections_block(long_sources)
+    assert len(block) <= legal_chat.SECTIONS_CHAR_BUDGET + 8 * 200
+
+
+def test_a_short_section_leaves_its_share_to_the_others():
+    sources = [{**section(1), "text": "short"}] + [{**section(n), "text": "y" * 5000} for n in range(2, 9)]
+    block = legal_chat._sections_block(sources)
+    per_long = legal_chat.SECTIONS_CHAR_BUDGET // 8
+    assert block.count("y") > 7 * per_long
+
+
+def test_a_long_conversation_is_cut_to_the_history_budget():
+    history = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"message {i} " + "z" * 2500} for i in range(12)]
+    window = legal_chat.recent_history(history)
+    assert sum(len(m["content"]) for m in window) <= legal_chat.HISTORY_CHAR_BUDGET
+    assert window[-1]["content"].startswith("message 11")
+
+
+def test_a_repetitive_search_plan_is_cleaned():
+    messy = "police refusal FIR, " + "Section 173(2) of CrPC, Section 173(8) of CrPC, " * 20
+    cleaned = legal_chat.clean_query(messy)
+    assert cleaned == "police refusal FIR, Section 173(2) of CrPC, Section 173(8) of CrPC"
+    assert len(legal_chat.clean_query("w " * 400)) <= legal_chat.QUERY_CHARS
+
+
+def test_a_rate_limit_pause_is_reported_while_it_lasts(client, fakes, monkeypatch):
+    from src.core import groq_pool
+
+    async def slow_stream(messages):
+        notify = groq_pool.on_wait.get()
+        assert notify is not None
+        notify(14.2)
+        yield "The law treats this as a violation of privacy [1]."
+
+    monkeypatch.setattr(legal_chat, "stream_reply", slow_stream)
+    cid = new_conversation(client)
+    stream = events(send(client, cid), drop_status=False)
+    waiting = [d for kind, d in stream if kind == "status" and d["step"] == "waiting"]
+    assert waiting and "14 s" in waiting[0]["message"]
+    assert stream[-1][0] == "done"

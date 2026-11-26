@@ -1,8 +1,9 @@
-from typing import Optional
-from langchain_groq import ChatGroq
+import json
+from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
+from src.agents.nodes.law_text import clipped, sections_text
 from src.agents.state import GraphState
-from src.config import settings
+from src.core.groq_pool import FailoverModel, structured
 from src.core.logger import pipeline_logger
 
 
@@ -18,6 +19,13 @@ class VerificationResult(BaseModel):
     )
 
 
+DRAFT_CHARS = 6000
+
+
+def _draft_text(offenses: List[Dict[str, Any]]) -> str:
+    return clipped(json.dumps(offenses, ensure_ascii=False, separators=(",", ":")), DRAFT_CHARS)
+
+
 async def run_verifier(state: GraphState) -> GraphState:
     pipeline_logger.log_step(
         "AGENT 4: VERIFICATION AGENT (CLAIM -> EVIDENCE -> FACT JUDGE)",
@@ -26,25 +34,23 @@ async def run_verifier(state: GraphState) -> GraphState:
 
     explicit_facts = state.get("explicit_facts", [])
     unknown_facts = state.get("unknown_facts", [])
-    draft = [o.model_dump() for o in state.get("draft_offenses", [])]
+    draft = [o.model_dump(exclude_none=True) for o in state.get("draft_offenses", [])]
     source_texts = state.get("retrieved_chunks", [])
 
     llm_available = state.get("llm_available", True)
 
     try:
-        llm = ChatGroq(
-            model=settings.GROQ_MODEL,
-            groq_api_key=settings.GROQ_API_KEY,
-            temperature=0.0,
-        ).with_structured_output(VerificationResult)
+        llm = FailoverModel(
+            lambda lane: structured(lane, VerificationResult)
+        )
 
         prompt = (
             "You are the Verification Agent. Your job is to audit draft legal conclusions to prevent factual contradictions, procedural clutter, and legal hallucinations. You act as the final strict gatekeeper.\n\n"
             "[INPUTS]\n"
             f"1. Explicit Facts (IMMUTABLE GROUND TRUTH): {explicit_facts}\n"
             f"2. Unknown Facts (UNKNOWN != FALSE and UNKNOWN != TRUE): {unknown_facts}\n"
-            f"3. Draft Legal Analysis (Target to Audit): {draft}\n"
-            f"4. Raw Statutory Source Texts (The Law): {source_texts}\n\n"
+            f"3. Draft Legal Analysis (Target to Audit): {_draft_text(draft)}\n"
+            f"4. Raw Statutory Source Texts (The Law):\n{sections_text(source_texts)}\n\n"
             "[AUDIT PROTOCOL]\n"
             "STEP 1: CATEGORY AUDIT\n"
             "- Are any procedural sections (BNSS, CrPC, BSA, Evidence Act, Definitions, Procedure, Witness Examination, Police Report) included in draft offenses?\n"

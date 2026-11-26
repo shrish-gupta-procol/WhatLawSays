@@ -13,9 +13,8 @@ every time it is asked.
 
 from typing import Any, Dict, List, Optional, Sequence
 
-from langchain_groq import ChatGroq
 
-from src.config import settings
+from src.core.groq_pool import FailoverModel, structured
 from src.core.clause_search import search_clauses, tokenize
 from src.core.logger import pipeline_logger
 from src.schemas.contract import Citation
@@ -139,11 +138,9 @@ async def answer_question(
 
     if hits:
         try:
-            llm = ChatGroq(
-                model=settings.GROQ_MODEL,
-                groq_api_key=settings.GROQ_API_KEY,
-                temperature=0.0,
-            ).with_structured_output(ContractAnswer)
+            llm = FailoverModel(
+                lambda lane: structured(lane, ContractAnswer)
+            )
 
             blocks = []
             for hit in hits:

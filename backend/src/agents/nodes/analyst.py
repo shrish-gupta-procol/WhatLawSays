@@ -1,8 +1,8 @@
 from typing import List
-from langchain_groq import ChatGroq
 from pydantic import BaseModel, Field
+from src.agents.nodes.law_text import clipped, sections_text
 from src.agents.state import GraphState
-from src.config import settings
+from src.core.groq_pool import FailoverModel, structured
 from src.core.logger import pipeline_logger
 from src.schemas.legal import ElementAudit, ImmediateActionStep, OffenseAnalysis, StatutoryExceptionEvaluation
 
@@ -50,26 +50,14 @@ async def run_legal_analyst(state: GraphState) -> GraphState:
     duties: List[str] = []
 
     try:
-        llm = ChatGroq(
-            model=settings.GROQ_MODEL,
-            groq_api_key=settings.GROQ_API_KEY,
-            temperature=0.0,
-        ).with_structured_output(OffenseListPayload)
+        llm = FailoverModel(
+            lambda lane: structured(lane, OffenseListPayload)
+        )
 
-        context_formatted = []
-        for doc in retrieved_chunks:
-            context_formatted.append(
-                f"Act: {doc.get('act', '')}\n"
-                f"Section: {doc.get('section_number', '')} - {doc.get('title', '')}\n"
-                f"Content: {doc.get('content', '')}\n"
-                f"Statutory Punishment: {doc.get('punishment', 'N/A')}\n"
-                f"Bailable: {doc.get('bailable', 'N/A')}\n"
-                f"Cognizable: {doc.get('cognizable', 'N/A')}\n"
-            )
-        retrieved_text = "\n---\n".join(context_formatted)
+        retrieved_text = sections_text(retrieved_chunks)
 
         feedback_instruction = (
-            f"\nCRITICAL CORRECTION FROM VERIFICATION JUDGE (Previous attempt failed):\n{feedback}\n"
+            f"\nCRITICAL CORRECTION FROM VERIFICATION JUDGE (Previous attempt failed):\n{clipped(feedback)}\n"
             "Discard any offense where a statutory element is CONTRADICTED_BY_FACT or UNPROVEN."
             if feedback
             else ""

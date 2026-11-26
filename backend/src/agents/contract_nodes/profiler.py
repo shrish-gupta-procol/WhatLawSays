@@ -1,6 +1,5 @@
-from langchain_groq import ChatGroq
 from src.agents.contract_state import ContractGraphState
-from src.config import settings
+from src.core.groq_pool import FailoverModel, structured
 from src.core.logger import pipeline_logger
 from src.schemas.contract import POSITIONS_BY_TYPE, ContractType, PartyPosition
 from src.schemas.contract_review import ContractProfile
@@ -78,11 +77,9 @@ async def run_contract_profiler(state: ContractGraphState) -> ContractGraphState
     profile = None
 
     try:
-        llm = ChatGroq(
-            model=settings.GROQ_MODEL,
-            groq_api_key=settings.GROQ_API_KEY,
-            temperature=0.0,
-        ).with_structured_output(ContractProfile)
+        llm = FailoverModel(
+            lambda lane: structured(lane, ContractProfile)
+        )
 
         # The opening recitals name the parties and the closing clauses carry
         # governing law; the middle is obligations the profiler does not need.

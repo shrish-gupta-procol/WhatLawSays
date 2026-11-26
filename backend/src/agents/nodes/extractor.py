@@ -1,6 +1,5 @@
-from langchain_groq import ChatGroq
 from src.agents.state import GraphState
-from src.config import settings
+from src.core.groq_pool import FailoverModel, structured
 from src.core.confidence import estimate_absence_confidence
 from src.core.logger import pipeline_logger
 from src.schemas.legal import ExtractedFacts
@@ -18,11 +17,9 @@ async def run_fact_extractor(state: GraphState) -> GraphState:
     llm_available = True
 
     try:
-        llm = ChatGroq(
-            model=settings.GROQ_MODEL,
-            groq_api_key=settings.GROQ_API_KEY,
-            temperature=0.0,
-        ).with_structured_output(ExtractedFacts)
+        llm = FailoverModel(
+            lambda lane: structured(lane, ExtractedFacts)
+        )
 
         prompt = (
             "You are an authoritative legal fact extraction agent for Indian Law (BNS / BNSS / BSS / Constitution).\n"

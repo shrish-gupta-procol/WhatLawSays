@@ -1,4 +1,7 @@
+import asyncio
+import threading
 from typing import Any, Dict, List
+
 from src.config import settings
 from src.core.logger import pipeline_logger
 
@@ -8,8 +11,22 @@ class LegalCrossEncoderReranker:
     def __init__(self):
         self.model_name = settings.CROSS_ENCODER_MODEL
         self._reranker = None
+        self._loading = threading.Lock()
+
+    async def warm_up(self) -> None:
+        """Load the model, and run it once, before the first person waits on it."""
+        def load_and_run():
+            model = self._get_reranker()
+            if model:
+                list(model.rerank("warm up", ["warm up"]))
+
+        await asyncio.to_thread(load_and_run)
 
     def _get_reranker(self):
+        with self._loading:
+            return self._load()
+
+    def _load(self):
         if self._reranker is None:
             try:
                 from fastembed.rerank.cross_encoder import TextCrossEncoder
@@ -36,7 +53,7 @@ class LegalCrossEncoderReranker:
         if not candidate_chunks:
             return []
 
-        reranker = self._get_reranker()
+        reranker = await asyncio.to_thread(self._get_reranker)
 
         if reranker:
             try:
@@ -45,7 +62,9 @@ class LegalCrossEncoderReranker:
                     f"{c.get('content', '')}"
                     for c in candidate_chunks
                 ]
-                scores = list(reranker.rerank(query, documents))
+                # Seconds of CPU work: off the event loop, or every other request
+                # and every open answer stream stalls behind it.
+                scores = await asyncio.to_thread(lambda: list(reranker.rerank(query, documents)))
                 scored_candidates = list(zip(scores, candidate_chunks))
                 scored_candidates.sort(key=lambda x: x[0], reverse=True)
 

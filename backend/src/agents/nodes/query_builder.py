@@ -1,7 +1,6 @@
-from langchain_groq import ChatGroq
 from pydantic import BaseModel, Field
 from src.agents.state import GraphState
-from src.config import settings
+from src.core.groq_pool import FailoverModel, structured
 from src.core.logger import pipeline_logger
 
 
@@ -25,11 +24,9 @@ async def run_legal_query_builder(state: GraphState) -> GraphState:
     )
 
     try:
-        llm = ChatGroq(
-            model=settings.GROQ_MODEL,
-            groq_api_key=settings.GROQ_API_KEY,
-            temperature=0.0,
-        ).with_structured_output(LegalQueryPayload)
+        llm = FailoverModel(
+            lambda lane: structured(lane, LegalQueryPayload)
+        )
 
         prompt = (
             "You are a strict legal query generator agent.\n"

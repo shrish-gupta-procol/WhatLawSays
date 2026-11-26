@@ -496,7 +496,7 @@ def test_a_full_review_still_works_with_no_llm_at_all():
     with contextlib.ExitStack() as stack:
         for name in modules:
             stack.enter_context(
-                patch(f"src.agents.contract_nodes.{name}.ChatGroq", side_effect=_dead)
+                patch("src.core.groq_pool.ChatGroq", side_effect=_dead)
             )
         # Qdrant is not available offline either; the node already tolerates it.
         stack.enter_context(

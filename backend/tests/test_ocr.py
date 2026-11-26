@@ -229,7 +229,7 @@ def test_every_finding_on_a_scan_carries_its_evidence():
             for module in ["profiler", "clause_classifier", "query_builder",
                            "explainer", "red_flag_analyst"]:
                 stack.enter_context(
-                    patch(f"src.agents.contract_nodes.{module}.ChatGroq", side_effect=dead))
+                    patch("src.core.groq_pool.ChatGroq", side_effect=dead))
             stack.enter_context(patch(
                 "src.agents.contract_nodes.clause_retriever.vector_store.hybrid_search",
                 side_effect=RuntimeError("no qdrant")))

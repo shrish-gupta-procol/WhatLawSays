@@ -1,6 +1,6 @@
-from langchain_groq import ChatGroq
 from src.agents.contract_state import ContractGraphState
 from src.config import settings
+from src.core.groq_pool import FailoverModel, structured
 from src.core.llm_batch import gather_batched
 from src.core.logger import pipeline_logger
 from src.schemas.contract import PartyPosition
@@ -51,11 +51,9 @@ async def run_clause_explainer(state: ContractGraphState) -> ContractGraphState:
     degraded = list(state.get("degraded_nodes", []))
 
     async def explain(batch_indices, with_statute):
-        llm = ChatGroq(
-            model=settings.GROQ_MODEL,
-            groq_api_key=settings.GROQ_API_KEY,
-            temperature=0.0,
-        ).with_structured_output(ClauseExplanationBatch)
+        llm = FailoverModel(
+            lambda lane: structured(lane, ClauseExplanationBatch)
+        )
 
         blocks = []
         for index in batch_indices:

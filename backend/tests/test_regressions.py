@@ -65,7 +65,7 @@ def test_a_node_survives_a_model_that_calls_no_tool(module, runner):
         state["clause_queries"] = {}
 
     node = importlib.import_module(f"src.agents.contract_nodes.{module}")
-    with patch.object(node, "ChatGroq", return_value=_NoToolCall()):
+    with patch("src.core.groq_pool.ChatGroq", return_value=_NoToolCall()):
         result = asyncio.run(getattr(node, runner)(state))
     assert result is not None
 
@@ -86,7 +86,7 @@ def test_a_full_review_survives_a_model_that_calls_no_tool():
     with contextlib.ExitStack() as stack:
         for name in modules:
             stack.enter_context(
-                patch(f"src.agents.contract_nodes.{name}.ChatGroq", return_value=_NoToolCall())
+                patch("src.core.groq_pool.ChatGroq", return_value=_NoToolCall())
             )
         stack.enter_context(
             patch("src.agents.contract_nodes.clause_retriever.vector_store.hybrid_search",
@@ -167,7 +167,7 @@ def test_reclassification_can_add_a_finding_but_never_remove_one():
         "clauses": clauses, "position": "EMPLOYEE",
         "llm_available": True, "llm_calls_used": 0, "degraded_nodes": [],
     }
-    with patch.object(node, "ChatGroq", return_value=Relabel()):
+    with patch("src.core.groq_pool.ChatGroq", return_value=Relabel()):
         result = asyncio.run(node.run_clause_classifier(state))
 
     after = {f.rule_id for f in result["rule_findings"]}

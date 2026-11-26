@@ -120,6 +120,24 @@ describe("answer text", () => {
     ]);
   });
 
+  it("reads full-width 【n】 markers, as gpt-oss writes them, as citations", () => {
+    expect(parseInline("free copy【1】 and【3†L2-L9】.")).toEqual([
+      { text: "free copy" },
+      { cite: 1 },
+      { text: " and" },
+      { cite: 3 },
+      { text: "." },
+    ]);
+  });
+
+  it("parses a long line with an unclosed quote at once, as text mid-stream has", () => {
+    const words = Array.from({ length: 400 }, (_, i) => `word${i}`).join(" ");
+    const started = performance.now();
+    const blocks = parseAnswer(`You can file "a complaint online ${words}`);
+    expect(performance.now() - started).toBeLessThan(50);
+    expect(blocks[0].inline).toEqual([{ text: `You can file "a complaint online ${words}` }]);
+  });
+
   it("does not set a one- or two-word quote as statute", () => {
     expect(parseInline('the "seller" and "the buyer"')).toEqual([{ text: 'the "seller" and "the buyer"' }]);
   });
@@ -129,6 +147,27 @@ describe("answer text", () => {
     expect(blocks.map((b) => b.type)).toEqual(["p", "p", "ul", "ol"]);
     expect(blocks[0].inline).toEqual([{ text: "First paragraph continues." }]);
     expect(blocks[2].items[0]).toEqual([{ text: "one " }, { cite: 1 }]);
+  });
+
+  it("drops Markdown rules and turns headings into bold lines", () => {
+    const blocks = parseAnswer("## What the law says\nIt applies [1].\n\n---\n\n***\nNext steps:\n- call 112");
+    expect(blocks).toEqual([
+      { type: "p", inline: [{ bold: "What the law says" }] },
+      { type: "p", inline: [{ text: "It applies " }, { cite: 1 }, { text: "." }] },
+      { type: "p", inline: [{ text: "Next steps:" }] },
+      { type: "ul", items: [[{ text: "call 112" }]] },
+    ]);
+  });
+
+  it("sets *italic* and _italic_ as emphasis, but not a lone asterisk", () => {
+    expect(parseInline("This is *only* for _you_, and 5 * 3 * 2 stays.")).toEqual([
+      { text: "This is " },
+      { em: "only" },
+      { text: " for " },
+      { em: "you" },
+      { text: ", and 5 * 3 * 2 stays." },
+    ]);
+    expect(parseInline("snake_case_name")).toEqual([{ text: "snake_case_name" }]);
   });
 
   it("renders markup in an answer as text, never as HTML", () => {

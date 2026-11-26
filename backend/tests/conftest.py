@@ -36,3 +36,26 @@ def _back_to_user_a():
     yield
     if _app() is not None:
         sign_in_as(USER_A)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _no_real_groq():
+    """Tests never spend the real Groq quota: one fake key on a test-only model.
+    A test that wants a model answer patches src.core.groq_pool.ChatGroq."""
+    from src.config import settings
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(settings, "GROQ_MODEL", "test-model")
+        patch.setattr(settings, "GROQ_FALLBACK_MODEL", "")
+        patch.setattr(settings, "GROQ_API_KEY", "test-key")
+        for n in range(2, 9):
+            patch.setattr(settings, f"GROQ_API_KEY_{n}", "")
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _fresh_groq_pool(monkeypatch):
+    """A key one test benched is not still resting in the next."""
+    from src.core import groq_pool
+
+    monkeypatch.setattr(groq_pool, "pool", groq_pool.KeyPool())

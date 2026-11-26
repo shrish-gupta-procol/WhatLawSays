@@ -87,7 +87,7 @@ def test_headings_outweigh_incidental_mentions(employment):
 # ---------------------------------------------------------------------------
 
 def _ask(question, clauses, findings=None):
-    with patch("src.core.contract_qa.ChatGroq", side_effect=_dead):
+    with patch("src.core.groq_pool.ChatGroq", side_effect=_dead):
         return asyncio.run(
             answer_question(
                 question=question,
@@ -148,7 +148,7 @@ def test_a_model_citation_outside_the_clauses_it_was_shown_is_dropped(employment
         async def ainvoke(self, *_):
             return FakeAnswer()
 
-    with patch("src.core.contract_qa.ChatGroq", return_value=FakeLLM()):
+    with patch("src.core.groq_pool.ChatGroq", return_value=FakeLLM()):
         result = asyncio.run(
             answer_question(question="notice period", clauses=clauses, position="EMPLOYEE")
         )
@@ -205,10 +205,7 @@ def _offline_review():
 
     async def run():
         with contextlib.ExitStack() as stack:
-            for name in ["profiler", "clause_classifier", "query_builder", "explainer", "red_flag_analyst"]:
-                stack.enter_context(
-                    patch(f"src.agents.contract_nodes.{name}.ChatGroq", side_effect=_dead)
-                )
+            stack.enter_context(patch("src.core.groq_pool.ChatGroq", side_effect=_dead))
             stack.enter_context(
                 patch("src.agents.contract_nodes.clause_retriever.vector_store.hybrid_search",
                       side_effect=RuntimeError("no qdrant"))
@@ -288,10 +285,7 @@ def uploaded(client):
     with open("tests/fixtures/employment_agreement.txt", "rb") as handle:
         data = handle.read()
     with contextlib.ExitStack() as stack:
-        for name in ["profiler", "clause_classifier", "query_builder", "explainer", "red_flag_analyst"]:
-            stack.enter_context(
-                patch(f"src.agents.contract_nodes.{name}.ChatGroq", side_effect=_dead)
-            )
+        stack.enter_context(patch("src.core.groq_pool.ChatGroq", side_effect=_dead))
         stack.enter_context(
             patch("src.agents.contract_nodes.clause_retriever.vector_store.hybrid_search",
                   side_effect=RuntimeError("no qdrant"))
@@ -307,7 +301,7 @@ def uploaded(client):
 
 
 def test_asking_over_http_returns_a_cited_answer(client, uploaded):
-    with patch("src.core.contract_qa.ChatGroq", side_effect=_dead):
+    with patch("src.core.groq_pool.ChatGroq", side_effect=_dead):
         response = client.post(
             f"/api/v1/contracts/{uploaded['contract_id']}/ask",
             json={"question": "what is my notice period"},
@@ -386,7 +380,7 @@ def _fake_llm(answer):
 
 
 def _ask_with(answer, question, clauses, findings=None):
-    with patch("src.core.contract_qa.ChatGroq", return_value=_fake_llm(answer)):
+    with patch("src.core.groq_pool.ChatGroq", return_value=_fake_llm(answer)):
         return asyncio.run(
             answer_question(
                 question=question, clauses=clauses,
@@ -444,7 +438,7 @@ def test_a_question_with_no_searchable_words_is_told_so(employment, question):
     """Saying "the contract does not address that" would be false: nothing was
     looked up."""
     _, clauses, _ = employment
-    with patch("src.core.contract_qa.ChatGroq", side_effect=_dead):
+    with patch("src.core.groq_pool.ChatGroq", side_effect=_dead):
         result = asyncio.run(answer_question(question=question, clauses=clauses))
     assert result["answered_from_contract"] is False
     assert "couldn't find any words" in result["answer"]

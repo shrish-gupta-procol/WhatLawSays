@@ -13,6 +13,7 @@ from src.core.auth import User, require_user
 from src.core.database import init_db
 from src.core.vector_store import vector_store
 from src.core.logger import pipeline_logger
+from src.core.reranker import reranker
 from src.core.task_queue import task_queue
 from src.schemas.legal import LegalAnalysisResponse, ScenarioRequest
 
@@ -48,6 +49,9 @@ async def startup_event():
     )
     await init_db()
     await vector_store.setup_collection()
+    # Loading the cross-encoder takes seconds (minutes on first download); done
+    # here, the first question asked does not pay for it.
+    await reranker.warm_up()
 
 
 @app.get("/health", tags=["System"])

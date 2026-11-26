@@ -1,7 +1,7 @@
 import re
-from langchain_groq import ChatGroq
 from src.agents.contract_state import ContractGraphState
 from src.config import settings
+from src.core.groq_pool import FailoverModel, structured
 from src.core.llm_batch import gather_batched
 from src.core.logger import pipeline_logger
 from src.schemas.contract import (
@@ -74,11 +74,9 @@ async def run_red_flag_analyst(state: ContractGraphState) -> ContractGraphState:
     budget_left = settings.CONTRACT_LLM_CALL_BUDGET - llm_calls
     if llm_available and targets and budget_left > 0:
         async def worker(batch):
-            llm = ChatGroq(
-                model=settings.GROQ_MODEL,
-                groq_api_key=settings.GROQ_API_KEY,
-                temperature=0.0,
-            ).with_structured_output(LlmRedFlagBatch)
+            llm = FailoverModel(
+                lambda lane: structured(lane, LlmRedFlagBatch)
+            )
 
             blocks = []
             for index in batch:

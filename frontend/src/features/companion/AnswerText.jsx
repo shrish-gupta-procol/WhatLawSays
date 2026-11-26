@@ -43,6 +43,7 @@ function Inline({ pieces, sources, activeN, onCite }) {
       );
     }
     if (piece.bold != null) return <strong key={index} className="font-semibold">{piece.bold}</strong>;
+    if (piece.em != null) return <em key={index}>{piece.em}</em>;
     // A quoted phrase is usually the statute's own words, so it is set as source text.
     if (piece.quote != null) return <q key={index} className="font-serif text-[1.0625em]">{piece.quote}</q>;
     return piece.text;

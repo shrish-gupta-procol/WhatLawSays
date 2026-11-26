@@ -1,6 +1,6 @@
-from langchain_groq import ChatGroq
 from src.agents.contract_state import ContractGraphState
 from src.config import settings
+from src.core.groq_pool import FailoverModel, structured
 from src.core.clause_triage import triage_clauses
 from src.core.llm_batch import gather_batched
 from src.core.logger import pipeline_logger
@@ -47,11 +47,9 @@ async def run_clause_classifier(state: ContractGraphState) -> ContractGraphState
 
     if llm_available:
         async def worker(batch):
-            llm = ChatGroq(
-                model=settings.GROQ_MODEL,
-                groq_api_key=settings.GROQ_API_KEY,
-                temperature=0.0,
-            ).with_structured_output(ClauseLabelBatch)
+            llm = FailoverModel(
+                lambda lane: structured(lane, ClauseLabelBatch)
+            )
             categories = ", ".join(c.value for c in ClauseCategory)
             prompt = (
                 "You are the Clause Classifier Agent for Indian contracts.\n"

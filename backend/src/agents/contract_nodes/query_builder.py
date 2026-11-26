@@ -1,6 +1,6 @@
-from langchain_groq import ChatGroq
 from src.agents.contract_state import ContractGraphState
 from src.config import settings
+from src.core.groq_pool import FailoverModel, structured
 from src.core.llm_batch import gather_batched
 from src.core.logger import pipeline_logger
 from src.schemas.contract import ClauseCategory
@@ -156,11 +156,9 @@ async def run_contract_query_builder(state: ContractGraphState) -> ContractGraph
         # is both a large prompt and an all-or-nothing failure. A dropped batch
         # here costs only its own clauses, which keep their rule-mapped query.
         async def worker(batch):
-            llm = ChatGroq(
-                model=settings.GROQ_MODEL,
-                groq_api_key=settings.GROQ_API_KEY,
-                temperature=0.0,
-            ).with_structured_output(ClauseQueryBatch)
+            llm = FailoverModel(
+                lambda lane: structured(lane, ClauseQueryBatch)
+            )
 
             listing = "\n\n---\n\n".join(
                 f"clause_index={i} category={clauses[i].category.value}\n{clauses[i].text[:700]}"
